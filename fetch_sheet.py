@@ -654,13 +654,13 @@ def render_fallback_dashboard_html(payload: dict) -> str:
               <th class="px-3 py-3 text-right">Weekly Var %</th>
               <th class="px-3 py-3 text-right">Stock %</th>
               <th class="px-3 py-3 text-center">QSC</th>
-              <th class="px-3 py-3 text-right">P4 Lab GAP</th>
-              <th class="px-3 py-3 text-right">P4 Stk GAP</th>
+              <th class="px-3 py-3 text-right">P4 Labour GAP</th>
+              <th class="px-3 py-3 text-right">P4 Stock GAP</th>
               <th class="px-3 py-3 text-right">YTD Sales</th>
-              <th class="px-3 py-3 text-right">YTD Lab GAP</th>
-              <th class="px-3 py-3 text-right">YTD Stk GAP</th>
+              <th class="px-3 py-3 text-right">YTD Labour GAP</th>
+              <th class="px-3 py-3 text-right">YTD Stock GAP</th>
               <th class="px-3 py-3 text-right">Target %</th>
-              <th class="px-3 py-3 text-right">Lab % YTD</th>
+              <th class="px-3 py-3 text-right">Labour % YTD</th>
               <th class="px-3 py-3 text-right">vs Target</th>
             </tr>
           </thead>
