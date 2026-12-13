@@ -1,0 +1,77 @@
+import json
+from pathlib import Path
+import streamlit as st
+import streamlit.components.v1 as components
+
+from fetch_sheet import (
+    CREDENTIALS_FILE,
+    OUTPUT_JSON,
+    build_tab_payload,
+    create_gspread_client,
+    open_spreadsheet,
+    render_fallback_dashboard_html,
+    select_worksheet,
+)
+
+st.set_page_config(
+    page_title="Restaurant Performance Dashboard",
+    layout="wide",
+)
+
+
+def load_payload_from_sheet(selected_tab: str = "") -> dict:
+    """Fetch all WE tabs and build the dashboard payload from Google Sheets."""
+    gc = create_gspread_client(CREDENTIALS_FILE)
+    spreadsheet = open_spreadsheet(gc)
+    available_tabs = [ws.title for ws in spreadsheet.worksheets()]
+    worksheet = select_worksheet(spreadsheet, selected_tab)
+
+    tabs_data = {}
+    for ws in spreadsheet.worksheets():
+        try:
+            tab_payload = build_tab_payload(ws)
+            tab_payload["available_tabs"] = available_tabs
+            if tab_payload["store_count"] > 0:
+                tabs_data[ws.title] = dict(tab_payload)
+        except Exception:
+            continue
+
+    payload = build_tab_payload(worksheet)
+    payload["available_tabs"] = available_tabs
+    payload["tabs_data"] = tabs_data
+    return payload
+
+
+def load_local_fallback_payload() -> dict:
+    """Load latest_week.json if available so the app can still render offline."""
+    json_path = Path(OUTPUT_JSON)
+    if json_path.exists():
+        try:
+            data = json.loads(json_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("stores"):
+                return data
+        except Exception:
+            pass
+    return {
+        "week_ending": "Latest Week",
+        "source_tab": "Offline Snapshot",
+        "available_tabs": ["Offline Snapshot"],
+        "tabs_data": {},
+        "totals": {},
+        "stores": [],
+    }
+
+
+def main() -> None:
+    try:
+        payload = load_payload_from_sheet("")
+    except Exception as exc:
+        payload = load_local_fallback_payload()
+        st.warning(f"Showing fallback snapshot because live Google Sheet sync failed: {exc}")
+
+    html_doc = render_fallback_dashboard_html(payload)
+    components.html(html_doc, height=1350, scrolling=True)
+
+
+if __name__ == "__main__":
+    main()
