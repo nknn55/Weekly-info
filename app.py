@@ -3,15 +3,26 @@ from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
 
-from fetch_sheet import (
-    CREDENTIALS_FILE,
-    OUTPUT_JSON,
-    build_tab_payload,
-    create_gspread_client,
-    open_spreadsheet,
-    render_fallback_dashboard_html,
-    select_worksheet,
-)
+try:
+    from fetch_sheet import (
+        CREDENTIALS_FILE,
+        OUTPUT_JSON,
+        build_tab_payload,
+        create_gspread_client,
+        open_spreadsheet,
+        render_fallback_dashboard_html,
+        select_worksheet,
+    )
+    _FETCH_SHEET_IMPORT_ERROR = None
+except Exception as exc:
+    CREDENTIALS_FILE = "credentials.json"
+    OUTPUT_JSON = "latest_week.json"
+    build_tab_payload = None
+    create_gspread_client = None
+    open_spreadsheet = None
+    render_fallback_dashboard_html = None
+    select_worksheet = None
+    _FETCH_SHEET_IMPORT_ERROR = exc
 
 st.set_page_config(
     page_title="Restaurant Performance Dashboard",
@@ -21,6 +32,11 @@ st.set_page_config(
 
 def load_payload_from_sheet(selected_tab: str = "") -> dict:
     """Fetch all WE tabs and build the dashboard payload from Google Sheets."""
+    if _FETCH_SHEET_IMPORT_ERROR is not None:
+        raise RuntimeError(f"Could not import helpers from fetch_sheet.py: {_FETCH_SHEET_IMPORT_ERROR}")
+    if not all([build_tab_payload, create_gspread_client, open_spreadsheet, select_worksheet]):
+        raise RuntimeError("Required functions in fetch_sheet.py are missing.")
+
     gc = create_gspread_client(CREDENTIALS_FILE)
     spreadsheet = open_spreadsheet(gc)
     available_tabs = [ws.title for ws in spreadsheet.worksheets()]
@@ -69,7 +85,10 @@ def main() -> None:
         payload = load_local_fallback_payload()
         st.warning(f"Showing fallback snapshot because live Google Sheet sync failed: {exc}")
 
-    html_doc = render_fallback_dashboard_html(payload)
+    if callable(render_fallback_dashboard_html):
+        html_doc = render_fallback_dashboard_html(payload)
+    else:
+        html_doc = f"<pre style='color:#e2e8f0;background:#0f172a;padding:16px;'>{json.dumps(payload, indent=2)}</pre>"
     components.html(html_doc, height=1350, scrolling=True)
 
 
