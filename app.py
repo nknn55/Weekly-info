@@ -40,14 +40,21 @@ def _create_gspread_client(credentials_file: str = CREDENTIALS_FILE) -> gspread.
     return gspread.service_account(filename=str(creds_path))
 
 
+try:
+    from fetch_sheet import render_fallback_dashboard_html as _fetch_render_fallback_dashboard_html
+except Exception:
+    _fetch_render_fallback_dashboard_html = None
+
+
 st.set_page_config(
     page_title="Restaurant Performance Dashboard",
     layout="wide",
 )
 
 
+@st.cache_data(ttl=300, show_spinner="Syncing Google Sheet data...")
 def load_payload_from_sheet(selected_tab: str = "") -> dict:
-    """Fetch all WE tabs and build the dashboard payload from Google Sheets."""
+    """Fetch WE tabs with caching to avoid Google Sheets API 429 rate limits."""
     if not all([build_tab_payload, open_spreadsheet, select_worksheet]):
         raise RuntimeError(
             f"Required helpers in fetch_sheet.py are missing ({_FETCH_SHEET_IMPORT_ERROR}). "
@@ -56,11 +63,18 @@ def load_payload_from_sheet(selected_tab: str = "") -> dict:
 
     gc = _create_gspread_client(CREDENTIALS_FILE)
     spreadsheet = open_spreadsheet(gc)
-    available_tabs = [ws.title for ws in spreadsheet.worksheets()]
+    worksheets = spreadsheet.worksheets()
+    available_tabs = [ws.title for ws in worksheets]
     worksheet = select_worksheet(spreadsheet, selected_tab)
 
+    # Only read WE tabs (plus the selected/latest tab) so we don't burn API read quota on unrelated tabs
+    target_worksheets = [
+        ws for ws in worksheets
+        if ws.title == worksheet.title or "we" in ws.title.lower()
+    ]
+
     tabs_data = {}
-    for ws in spreadsheet.worksheets():
+    for ws in target_worksheets:
         try:
             tab_payload = build_tab_payload(ws)
             tab_payload["available_tabs"] = available_tabs
@@ -95,6 +109,21 @@ def load_local_fallback_payload() -> dict:
     }
 
 
+def build_dashboard_html(payload: dict) -> str:
+    """Render full HTML dashboard when available, else clean formatted fallback HTML."""
+    if callable(_fetch_render_fallback_dashboard_html):
+        try:
+            return _fetch_render_fallback_dashboard_html(payload)
+        except Exception:
+            pass
+    return (
+        "<!DOCTYPE html><html><body style='background:#020617;color:#e2e8f0;font-family:sans-serif;padding:24px;'>"
+        f"<h2>{payload.get('week_ending', 'Dashboard')}</h2>"
+        f"<pre style='background:#0f172a;padding:16px;border-radius:12px;overflow:auto;'>{json.dumps(payload, indent=2)}</pre>"
+        "</body></html>"
+    )
+
+
 def main() -> None:
     try:
         payload = load_payload_from_sheet("")
@@ -102,7 +131,7 @@ def main() -> None:
         payload = load_local_fallback_payload()
         st.warning(f"Showing fallback snapshot because live Google Sheet sync failed: {exc}")
 
-    html_doc = f"<pre style='color:#e2e8f0;background:#0f172a;padding:16px;border-radius:12px;'>{json.dumps(payload, indent=2)}</pre>"
+    html_doc = build_dashboard_html(payload)
     if hasattr(st, "iframe"):
         st.iframe(html_doc, height=1350)
     else:
