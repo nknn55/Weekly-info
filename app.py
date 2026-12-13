@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import hmac
 import gspread
 import streamlit as st
 import streamlit.components.v1 as components
@@ -124,7 +125,44 @@ def build_dashboard_html(payload: dict) -> str:
     )
 
 
+def _get_expected_password() -> str:
+    """Read dashboard password from Streamlit Secrets, falling back to a default."""
+    try:
+        secret_pwd = st.secrets.get("dashboard_password")
+        if secret_pwd is not None and str(secret_pwd).strip():
+            return str(secret_pwd)
+    except Exception:
+        pass
+    return "changeme123"
+
+
+def _require_password() -> bool:
+    """Render a password gate and return True once the user is authenticated in session_state."""
+    if st.session_state.get("authenticated", False):
+        return True
+
+    expected_password = _get_expected_password()
+    st.subheader("Dashboard Access Protected")
+    st.caption("Enter the dashboard password to view restaurant performance data.")
+
+    with st.form("dashboard_password_form", clear_on_submit=False):
+        entered_password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Unlock Dashboard")
+
+    if submitted:
+        if hmac.compare_digest(entered_password or "", expected_password):
+            st.session_state["authenticated"] = True
+            st.rerun()
+        else:
+            st.error("Incorrect password.")
+
+    return False
+
+
 def main() -> None:
+    if not _require_password():
+        return
+
     try:
         payload = load_payload_from_sheet("")
     except Exception as exc:
