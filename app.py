@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import gspread
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -24,6 +25,24 @@ except Exception as exc:
     select_worksheet = None
     _FETCH_SHEET_IMPORT_ERROR = exc
 
+
+def _fallback_create_gspread_client(credentials_file: str = CREDENTIALS_FILE) -> gspread.Client:
+    """Create a gspread client from Streamlit Secrets if available, else local credentials.json."""
+    try:
+        secrets_dict = st.secrets.get("gcp_service_account")
+        if secrets_dict:
+            return gspread.service_account_from_dict(dict(secrets_dict))
+    except Exception:
+        pass
+
+    creds_path = Path(credentials_file)
+    if not creds_path.exists():
+        raise FileNotFoundError(
+            f"Service account key '{credentials_file}' was not found in {Path.cwd()}, "
+            "and no 'gcp_service_account' entry was found in Streamlit secrets."
+        )
+    return gspread.service_account(filename=str(creds_path))
+
 st.set_page_config(
     page_title="Restaurant Performance Dashboard",
     layout="wide",
@@ -32,12 +51,14 @@ st.set_page_config(
 
 def load_payload_from_sheet(selected_tab: str = "") -> dict:
     """Fetch all WE tabs and build the dashboard payload from Google Sheets."""
-    if _FETCH_SHEET_IMPORT_ERROR is not None:
-        raise RuntimeError(f"Could not import helpers from fetch_sheet.py: {_FETCH_SHEET_IMPORT_ERROR}")
-    if not all([build_tab_payload, create_gspread_client, open_spreadsheet, select_worksheet]):
-        raise RuntimeError("Required functions in fetch_sheet.py are missing.")
+    client_factory = create_gspread_client if callable(create_gspread_client) else _fallback_create_gspread_client
+    if not all([build_tab_payload, open_spreadsheet, select_worksheet]):
+        raise RuntimeError(
+            f"Required helpers in fetch_sheet.py are missing ({_FETCH_SHEET_IMPORT_ERROR}). "
+            "Upload the latest fetch_sheet.py to GitHub."
+        )
 
-    gc = create_gspread_client(CREDENTIALS_FILE)
+    gc = client_factory(CREDENTIALS_FILE)
     spreadsheet = open_spreadsheet(gc)
     available_tabs = [ws.title for ws in spreadsheet.worksheets()]
     worksheet = select_worksheet(spreadsheet, selected_tab)
@@ -89,7 +110,10 @@ def main() -> None:
         html_doc = render_fallback_dashboard_html(payload)
     else:
         html_doc = f"<pre style='color:#e2e8f0;background:#0f172a;padding:16px;'>{json.dumps(payload, indent=2)}</pre>"
-    components.html(html_doc, height=1350, scrolling=True)
+    if hasattr(st, "iframe"):
+        st.iframe(html_doc, height=1350)
+    else:
+        components.html(html_doc, height=1350, scrolling=True)
 
 
 if __name__ == "__main__":
